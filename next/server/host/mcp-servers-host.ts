@@ -99,10 +99,32 @@ export function createMcpServersHost(deps: McpServersHostDeps) {
       env: { DESK_YANTRA_LOCAL_WORKSPACE: root, ELECTRON_RUN_AS_NODE: "1" },
     };
   };
+  const hyprlandDesktop = (): StdioMcpSpec | null => {
+    if (process.env.DESK_YANTRA_HYPRLAND !== "1" || process.platform !== "linux" || deps.boxed()) return null;
+    const wayland = process.env.WAYLAND_DISPLAY;
+    const hyprland = process.env.HYPRLAND_INSTANCE_SIGNATURE;
+    if (!wayland || !hyprland) return null;
+    const bundled = import.meta.url.endsWith(".js");
+    return {
+      command: process.execPath,
+      args: bundled
+        ? [join(import.meta.dirname, "hyprland-desktop-mcp.js")]
+        : ["--experimental-strip-types", join(import.meta.dirname, "..", "hyprland-desktop-mcp.ts")],
+      env: {
+        ELECTRON_RUN_AS_NODE: "1",
+        WAYLAND_DISPLAY: wayland,
+        HYPRLAND_INSTANCE_SIGNATURE: hyprland,
+        ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
+        ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
+      },
+    };
+  };
   const configured = (bot: Bot): Record<string, McpServerSpec> => {
     const servers = customMcpServers(deps.cfg(), bot.mcpServers, bot.id);
     const shared = localWorkspace();
     if (shared) servers.desk_local_workspace = shared;
+    const desktop = hyprlandDesktop();
+    if (desktop) servers.desk_hyprland_desktop = desktop;
     return deps.policy(servers);
   };
   /** The bot's servers with their Vault keys read, and those whose key it can't have now, with why. */
@@ -135,6 +157,8 @@ export function createMcpServersHost(deps: McpServersHostDeps) {
       const configured = enabledCommandServers(deps.cfg());
       const shared = localWorkspace();
       if (shared) configured.desk_local_workspace = shared;
+      const desktop = hyprlandDesktop();
+      if (desktop) configured.desk_hyprland_desktop = desktop;
       return Object.fromEntries(Object.entries(configured).filter(([name, server]) => !deps.keys || deps.keys.resolve(name, server).ok));
     },
     users: (name) => deps.bots().filter((bot) => started(bot).includes(name)),

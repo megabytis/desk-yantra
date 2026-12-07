@@ -52,9 +52,9 @@ describe("printed commands", () => {
     let command: string | null = null;
     const checked: string[] = [];
     for (const line of usage().split("\n")) {
-      const head = /^ {2}openmausbot ([a-z][a-z-]*)/.exec(line);
+      const head = /^ {2}(?:openmausbot|desk-yantra) ([a-z][a-z-]*)/.exec(line);
       if (head) command = head[1]!;
-      else if (!/^ {10,}/.test(line) || /^ {2}openmausbot -/.test(line)) command = null;
+      else if (!/^ {10,}/.test(line) || /^ {2}(?:openmausbot|desk-yantra) -/.test(line)) command = null;
       if (!command || HEADLESS_VERB_NAMES.has(command) || command === "fleet" || command === "sentinel") continue;
       for (const [flag] of line.matchAll(/--[a-z][a-z-]*/g)) {
         const bare = accepted([command, flag]);

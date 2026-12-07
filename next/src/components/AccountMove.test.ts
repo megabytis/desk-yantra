@@ -219,11 +219,11 @@ describe("useAccountMove", () => {
 
   it("says main's words in the tooltip when Try again goes unanswered", async () => {
     const failing = await shown({ ...notice, move: { phase: "copy", failing: { error: "My Cloud did not answer." } } });
-    page.moveRetry = vi.fn().mockRejectedValue(new Error("Error invoking remote method 'cloud-send:move-retry': Error: OpenMausBot on this computer did not answer."));
+    page.moveRetry = vi.fn().mockRejectedValue(new Error("Error invoking remote method 'cloud-send:move-retry': Error: Desk Yantra on this computer did not answer."));
     failing.items[0]!.onSelect(); await flush();
     const after = hook();
-    expect(after.items[0]).toMatchObject({ title: "OpenMausBot on this computer did not answer.", disabled: false });
-    expect(lineHook().retry).toMatchObject({ retrying: false, why: "OpenMausBot on this computer did not answer." });
+    expect(after.items[0]).toMatchObject({ title: "Desk Yantra on this computer did not answer.", disabled: false });
+    expect(lineHook().retry).toMatchObject({ retrying: false, why: "Desk Yantra on this computer did not answer." });
   });
 
   it("the line's Try again and the menu's are one: either runs it, both wait for it, and it runs once at a time", async () => {

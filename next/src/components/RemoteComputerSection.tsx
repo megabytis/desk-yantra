@@ -43,7 +43,7 @@ export function RemoteComputerSection({ hideWhenUnavailable = false, legacyOnly 
     // return value.
     void bridge?.state().then((next) => {
       if (aliveRef.current) setState(next);
-    }).catch(() => {});
+    }).catch(() => { });
   }, [bridge]);
 
   useEffect(() => {

@@ -16,15 +16,15 @@ export interface SentinelArgs {
   checkInstall?: boolean;
 }
 
-export const SENTINEL_USAGE = `openmausbot sentinel [--data-dir DIR] [--out DIR] [--once] [--json]
+export const SENTINEL_USAGE = `desk-yantra sentinel [--data-dir DIR] [--out DIR] [--once] [--json]
                      [--queue-wait SECONDS] [--cost USD]
-openmausbot sentinel --check-install [--json]
+desk-yantra sentinel --check-install [--json]
 
-Scans an OpenMausBot data dir, read-only, for failed tool calls, stopped or
+Scans a Desk Yantra data dir, read-only, for failed tool calls, stopped or
 timed-out turns, long queue waits, expensive turns and retry loops, and keeps
 them as issues in issues.jsonl, outside the data dir: on macOS in
-~/Library/Application Support/openmausbot-sentinel, on Linux in
-$XDG_STATE_HOME/openmausbot-sentinel (~/.local/state/…), or in --out. Issues
+~/Library/Application Support/desk-yantra-sentinel, on Linux in
+$XDG_STATE_HOME/desk-yantra-sentinel (~/.local/state/…), or in --out. Issues
 point at the evidence by id and carry a normalized one-line title; they never
 copy tool output or message text.
 
@@ -83,10 +83,10 @@ const HOST: SentinelHost = { platform: process.platform, home: homedir(), exists
 export function describeInstallCheck(check: SentinelInstallCheck): string {
   switch (check.status) {
     case "ok": return `sentinel schedule ok: ${check.unit} runs ${check.script} with ${check.node}`;
-    case "stale": return `stale install: ${check.unit} needs ${check.missing.join(" and ")}, which no longer exists; rerun openmausbot service install --sentinel`;
-    case "not_installed": return `no Sentinel schedule at ${check.unit}; install one with openmausbot service install --sentinel`;
-    case "unreadable": return `could not read the command in ${check.unit}; rerun openmausbot service install --sentinel`;
-    default: return "no Sentinel schedule to check on this platform; openmausbot service install --sentinel prints the Task Scheduler command for Windows";
+    case "stale": return `stale install: ${check.unit} needs ${check.missing.join(" and ")}, which no longer exists; rerun desk-yantra service install --sentinel`;
+    case "not_installed": return `no Sentinel schedule at ${check.unit}; install one with desk-yantra service install --sentinel`;
+    case "unreadable": return `could not read the command in ${check.unit}; rerun desk-yantra service install --sentinel`;
+    default: return "no Sentinel schedule to check on this platform; desk-yantra service install --sentinel prints the Task Scheduler command for Windows";
   }
 }
 
@@ -114,7 +114,7 @@ export function runSentinelCli(argv: string[], io: { log(line: string): void; er
   try {
     isDir = statSync(args.dataDir).isDirectory();
   } catch {}
-  if (!isDir) return fail(`no OpenMausBot data dir at ${args.dataDir}; pass --data-dir with the folder that holds messages.db`, args.json);
+  if (!isDir) return fail(`no Desk Yantra data dir at ${args.dataDir}; pass --data-dir with the folder that holds messages.db`, args.json);
   const refusal = outRefusal(args.out, args.dataDir);
   if (refusal) return fail(refusal, args.json);
   let summary: ScanSummary;
