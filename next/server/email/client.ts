@@ -229,13 +229,49 @@ async function smtpTransport(account: Pick<EmailAccount, "username" | "password"
   return createTransport({ ...smtpOptions(server, at), auth: { user: login.username, pass: login.password } });
 }
 
+/** The server's real path for a name a bot was given in words. Servers nest the familiar folders (Gmail's Sent is
+ * `[Gmail]/Sent`), so a bare or role name like "Sent" is matched to the one box whose leaf or special use says so;
+ * an exact, case-insensitive or unique leaf/role match wins, and anything else — including an ambiguous leaf —
+ * is left as asked, for the server to refuse as before. */
+export function resolveMailboxPath(boxes: ReadonlyArray<{ path: string; specialUse?: string; delimiter?: string }>, requested: string): string {
+  const exact = boxes.find((box) => box.path === requested);
+  if (exact) return exact.path;
+  const leafOf = (box: { path: string; delimiter?: string }) => box.path.split(box.delimiter ?? "/").at(-1) ?? box.path;
+  const lower = (value: string) => value.trim().toLowerCase();
+  const wanted = lower(requested);
+  if (!wanted) return requested;
+  const insensitive = boxes.filter((box) => lower(box.path) === wanted);
+  if (insensitive.length === 1) return insensitive[0]!.path;
+  const wantedLeaf = wanted.split("/").at(-1) ?? wanted;
+  const byLeaf = boxes.filter((box) => lower(leafOf(box)) === wantedLeaf);
+  if (byLeaf.length === 1) return byLeaf[0]!.path;
+  const roles: Record<string, string> = {
+    inbox: "inbox", sent: "sent", "sent items": "sent", drafts: "drafts", draft: "drafts",
+    trash: "trash", "deleted items": "trash", junk: "junk", "junk email": "junk", spam: "junk",
+    archive: "archive", all: "all", flagged: "flagged", important: "important",
+  };
+  const role = roles[wantedLeaf];
+  if (role) {
+    const byRole = boxes.filter((box) => box.specialUse?.replace(/^\\/u, "").toLowerCase() === role);
+    if (byRole.length === 1) return byRole[0]!.path;
+  }
+  return requested;
+}
+
+/** Opens the mailbox a name resolves to; a server that won't list keeps the old direct-open behaviour. */
+async function lockMailbox(client: import("imapflow").ImapFlow, requested: string) {
+  let path = requested;
+  try { path = resolveMailboxPath(await client.list(), requested); } catch {}
+  return client.getMailboxLock(path, { readOnly: true });
+}
+
 export async function listMailboxes(account: EmailAccount, guard: EmailGuard): Promise<Array<{ path: string; role?: string }>> {
   return imapSession(account, guard, async (client) => (await client.list()).map((box) => ({ path: box.path, ...(box.specialUse ? { role: box.specialUse.replace(/^\\/u, "").toLowerCase() } : {}) })));
 }
 
 export async function listMessages(account: EmailAccount, guard: EmailGuard, input: { mailbox: string; limit: number; beforeUid?: number }): Promise<{ total: number; messages: MessageSummary[] }> {
   return imapSession(account, guard, async (client) => {
-    const lock = await client.getMailboxLock(input.mailbox, { readOnly: true });
+    const lock = await lockMailbox(client, input.mailbox);
     try {
       const total = client.mailbox ? client.mailbox.exists : 0;
       if (!total) return { total: 0, messages: [] };
@@ -256,7 +292,7 @@ export interface SearchInput { mailbox: string; limit: number; text?: string; fr
 
 export async function searchMessages(account: EmailAccount, guard: EmailGuard, input: SearchInput): Promise<{ found: number; messages: MessageSummary[] }> {
   return imapSession(account, guard, async (client) => {
-    const lock = await client.getMailboxLock(input.mailbox, { readOnly: true });
+    const lock = await lockMailbox(client, input.mailbox);
     try {
       const uids = (await client.search({
         ...(input.text ? { text: input.text } : {}), ...(input.from ? { from: input.from } : {}), ...(input.to ? { to: input.to } : {}), ...(input.subject ? { subject: input.subject } : {}),
@@ -338,7 +374,7 @@ export function saveAttachment(folder: string, name: string, content: Buffer): s
 /** Reads one message by uid: never marks it read. `saveTo`: its attachments go to files there. */
 export async function readMessage(account: EmailAccount, guard: EmailGuard, input: { mailbox: string; uid: number; saveTo?: string }): Promise<ReadMessage> {
   return imapSession(account, guard, async (client) => {
-    const lock = await client.getMailboxLock(input.mailbox, { readOnly: true });
+    const lock = await lockMailbox(client, input.mailbox);
     try {
       const head = await client.fetchOne(String(input.uid), QUERY, { uid: true });
       if (!head) throw new EmailError("not-found", `No message with uid ${input.uid} in ${input.mailbox}.`);
@@ -447,6 +483,32 @@ export async function sendMessage(account: EmailAccount, guard: EmailGuard, inpu
     });
   } catch {}
   return { messageId: composed.messageId(), accepted: text(sent.accepted), rejected: text(sent.rejected), filed };
+}
+
+/** Saves a draft over IMAP: composes like a send, files it in the Drafts mailbox, never touches SMTP. */
+export async function saveDraft(account: EmailAccount, guard: EmailGuard, input: SendInput, assertActive?: () => void): Promise<{ messageId: string; mailbox: string; uid?: number }> {
+  assertActive?.();
+  checkSendBudget({ ...input, inReplyTo: undefined, references: undefined });
+  const attachments = inlineAttachments(input.inline_images);
+  const { default: MailComposer } = await import("nodemailer/lib/mail-composer");
+  const composed = new MailComposer({
+    from: account.address, to: input.to, ...(input.cc?.length ? { cc: input.cc } : {}), ...(input.bcc?.length ? { bcc: input.bcc } : {}),
+    subject: input.subject, text: input.text, html: input.html, attachments, disableFileAccess: true, disableUrlAccess: true,
+    ...(input.inReplyTo ? { inReplyTo: input.inReplyTo } : {}),
+    ...(input.references || input.inReplyTo ? { references: input.references ?? input.inReplyTo } : {}),
+  }).compile();
+  // A draft is a private copy like Sent: its Bcc stays in the message.
+  composed.keepBcc = true;
+  const raw = await composed.build();
+  return imapSession(account, guard, async (client) => {
+    const boxes = await client.list();
+    const drafts = boxes.find((box) => box.specialUse === "\\Drafts") ?? boxes.find((box) => /draft/iu.test(box.path));
+    if (!drafts) throw new EmailError("not-found", "No Drafts mailbox found. EMAIL_LIST_MAILBOXES names the ones there are.");
+    assertActive?.();
+    const appended = await client.append(drafts.path, raw, ["\\Draft"]);
+    const uid = (appended as { uid?: unknown } | undefined)?.uid;
+    return { messageId: composed.messageId(), mailbox: drafts.path, ...(typeof uid === "number" ? { uid } : {}) };
+  });
 }
 
 /** An address literal for the connection, keeping the name for the certificate. */

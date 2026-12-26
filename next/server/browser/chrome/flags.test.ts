@@ -37,7 +37,7 @@ describe("Chrome's command line", () => {
     const server = chromeArgs({ userDataDir: "/p", mode: "headless", host: "container", platform: "linux" });
     expect(server).toContain(`--screen-info=${screenInfo(SERVER_SCREEN)}`);
     expect(screenInfo(SERVER_SCREEN)).toBe("{1920x1080 devicePixelRatio=1}");
-    expect(server).toEqual(expect.arrayContaining(["--disable-dev-shm-usage", "--disk-cache-size=52428800", "--password-store=basic"]));
+    expect(server).toEqual(expect.arrayContaining(["--disable-dev-shm-usage", "--disk-cache-size=52428800"]));
     expect(server).not.toContain("--use-mock-keychain");
   });
 

@@ -13,6 +13,7 @@ import {
   DEEPSEEK_MODELS_TIMEOUT_ENV,
   DeepSeekAgentDriver,
   deepseekPickerId,
+  deepseekPromptUnreachedModel,
   deepseekSupport,
   deepseekWireValue,
   dshHome,
@@ -46,6 +47,25 @@ describe("DeepSeek model ids", () => {
       "deepseek-official/deepseek-flash",
       "deepseek-official/deepseek-v4-pro",
     ]);
+  });
+});
+
+describe("deepseekPromptUnreachedModel", () => {
+  const wording = "Internal error: turn failed: DeepSeek Messages transport failed (session/prompt)";
+
+  it("recognizes dsh's transport wording as prompt-unreached, in every error shape", () => {
+    expect(deepseekPromptUnreachedModel(new Error(wording))).toBe(true);
+    expect(deepseekPromptUnreachedModel(wording)).toBe(true);
+    expect(deepseekPromptUnreachedModel({ code: -32603, message: wording })).toBe(true);
+    expect(deepseekPromptUnreachedModel({ code: -32603, data: { message: wording } })).toBe(true);
+    expect(deepseekSupport.promptUnreachedModel?.(new Error(wording))).toBe(true);
+  });
+
+  it("does not claim other failures never reached the model", () => {
+    expect(deepseekPromptUnreachedModel(new Error("MCP transport failed"))).toBe(false);
+    expect(deepseekPromptUnreachedModel(new Error("401 Unauthorized: invalid api key"))).toBe(false);
+    expect(deepseekPromptUnreachedModel(null)).toBe(false);
+    expect(deepseekPromptUnreachedModel({ code: -32603 })).toBe(false);
   });
 });
 

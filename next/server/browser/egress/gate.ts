@@ -9,16 +9,12 @@
 // upstream connection gets a SOCKS reply, and a connection may go out through an upstream.
 import { lookup } from "node:dns/promises";
 import { connect, createServer, isIP, type BlockList, type Socket } from "node:net";
-
 import type { LinkOpened } from "../../../electron/device-link-protocol.mjs";
 import { addressClass, namesThisMachine, ownAddresses } from "./policy.ts";
-
 export interface ResolvedAddress { address: string; family: number }
 export interface GateTarget { host: string; port: number }
-
 /** Another way out for one connection: the person's own computer, which looks the name up and checks it itself. */
 export interface GateUpstream { open(target: GateTarget): Promise<LinkOpened> }
-
 export interface GateOptions {
   /** Why a destination is refused by its name alone, or null; a name refused here is never looked up. */
   refuseName?(target: GateTarget): string | null;
@@ -36,18 +32,15 @@ export interface GateOptions {
   /** The loopback port to listen on where it is free (the one an earlier gate of the same session had), else any. */
   port?: number;
 }
-
 export interface EgressGate {
   port: number;
   close(): Promise<void>;
 }
-
 /** A Chrome OpenMausBot starts never touches the person's credential store: on macOS Chrome otherwise opens the login
  * keychain (a dialog when it cannot find one), and on Linux it asks the desktop keyring. */
 export function credentialStoreFlags(platform: NodeJS.Platform = process.platform): string[] {
-  return platform === "darwin" ? ["--use-mock-keychain"] : platform === "linux" ? ["--password-store=basic"] : [];
+  return platform === "darwin" ? ["--use-mock-keychain"] : [];
 }
-
 /** How a whole Chrome goes through the gate on `port`. */
 export function gateChromeSettings(port: number, platform: NodeJS.Platform = process.platform): { proxy: string; bypass: string; args: string[] } {
   return {
@@ -63,14 +56,11 @@ export function gateChromeSettings(port: number, platform: NodeJS.Platform = pro
     ],
   };
 }
-
 export function gateChromeFlags(port: number, platform: NodeJS.Platform = process.platform): string[] {
   const settings = gateChromeSettings(port, platform);
   return [`--proxy-server=${settings.proxy}`, `--proxy-bypass-list=${settings.bypass}`, ...settings.args];
 }
-
 const LOOPBACK_NAMES: ResolvedAddress[] = [{ address: "127.0.0.1", family: 4 }, { address: "::1", family: 6 }];
-
 /** Chrome sends names, address literals included, for the proxy to resolve. */
 export async function resolveTarget(host: string): Promise<ResolvedAddress[]> {
   const literal = isIP(host);
@@ -78,7 +68,6 @@ export async function resolveTarget(host: string): Promise<ResolvedAddress[]> {
   if (namesThisMachine(host)) return LOOPBACK_NAMES;
   return lookup(host, { all: true, verbatim: true }).catch(() => []);
 }
-
 // SOCKS5 (RFC 1928) replies: success, refused by rule, host unreachable, connection refused, command unsupported.
 const SUCCEEDED = 0;
 const NOT_ALLOWED = 2;
@@ -86,10 +75,8 @@ const HOST_UNREACHABLE = 4;
 const CONNECTION_REFUSED = 5;
 const UNSUPPORTED = 7;
 const reply = (code: number) => Buffer.from([5, code, 0, 1, 0, 0, 0, 0, 0, 0]);
-
 // What a client may send before its tunnel opens; a TLS hello fits easily.
 const MAX_EARLY_BYTES = 64 * 1024;
-
 function socksAddress(host: string): Buffer {
   const kind = isIP(host);
   if (kind === 4) return Buffer.concat([Buffer.from([1]), Buffer.from(host.split(".").map(Number))]);
@@ -114,7 +101,6 @@ function socksAddress(host: string): Buffer {
   }
   throw new Error("The checked proxy destination is not an IP address.");
 }
-
 /** Open a no-auth SOCKS5 tunnel to a numeric, already policy-checked destination. */
 async function connectSocks5(proxy: { host: string; port: number }, target: GateTarget): Promise<Socket> {
   const socket = connect({ host: proxy.host, port: proxy.port });
@@ -166,19 +152,16 @@ async function connectSocks5(proxy: { host: string; port: number }, target: Gate
     throw error;
   }
 }
-
 /** A name for this machine, or an address that is not on the public internet: always the gate's own way, under its own
  * policy, so a bot's dev server here stays reachable and nothing private is asked of the person's computer. */
 export function staysHere(host: string, own: BlockList = ownAddresses()): boolean {
   if (/^(?:[^.]+\.)*localhost\.?$/i.test(host)) return true;
   return isIP(host) !== 0 && addressClass(host, own) !== "public";
 }
-
 /** Answers and closes; whatever the client sent after its request is dropped, not left buffered. */
 function refuse(client: Socket, code: number): void {
   client.end(reply(code), () => client.destroy());
 }
-
 /** The CONNECT target in a complete SOCKS5 request, or "short" while more bytes are needed. */
 function readRequest(data: Buffer) {
   if (data.length < 5) return "short" as const;
@@ -194,7 +177,6 @@ function readRequest(data: Buffer) {
       : Array.from({ length: 8 }, (_, index) => data.readUInt16BE(4 + index * 2).toString(16)).join(":");
   return { command: data[1], host, port: data.readUInt16BE(end - 2), rest: data.subarray(end) };
 }
-
 /** Connects to the first of `addresses` that answers, trying them the way Node's autoSelectFamily documents: each
  * address gets its own attempt, attempts start staggered so a family that cannot route does not hold up one that
  * can, and the first socket to connect wins while the rest are dropped. Rejects with the last attempt's error when
@@ -243,7 +225,6 @@ function connectChecked(port: number, addresses: readonly ResolvedAddress[], tra
     startNext();
   });
 }
-
 /** Listens on an ephemeral loopback port until closed; a gate that is not running fails every connection. */
 export function openGate(options: GateOptions): Promise<EgressGate> {
   const resolve = options.resolve ?? resolveTarget;
@@ -383,11 +364,11 @@ export function openGate(options: GateOptions): Promise<EgressGate> {
     client.on("data", onData);
   });
   return new Promise((done, fail) => {
-    // A failure to listen fails this browser; once listening, a server error must not reach Node unhandled. A port that
-    // was free once but is taken now is given up for any free one.
+    // A failure to listen fails this browser; once listening, a server error must not reach Node unhandled. A port
+    // an earlier gate had but the system refuses now (in use, or reserved by Windows) is given up for any free one.
     let wanted = options.port ?? 0;
-    const failed = (error: NodeJS.ErrnoException) => {
-      if (wanted === 0 || error.code !== "EADDRINUSE") return fail(error);
+    const failed = (error: Error) => {
+      if (wanted === 0) return fail(error);
       wanted = 0;
       server.listen(0, "127.0.0.1");
     };

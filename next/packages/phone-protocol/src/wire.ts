@@ -391,6 +391,14 @@ export interface WireBot extends DefaultBotFields, BotAccessFields {
   toolScope?: ToolScope;
   /** Id of a named browser profile; absent = the bot's own private session. */
   browserProfile?: string;
+  /** Optional delegation allowlist for coordinate_bots; an empty array forbids all outgoing delegation. */
+  allowedPeers?: string[];
+  /** Optional max outgoing delegation depth for this bot. */
+  maxDelegationDepth?: number;
+  /** Optional per-turn execution budgets (enforced by drivers that support them). */
+  maxSteps?: number;
+  maxToolCalls?: number;
+  maxContextTokens?: number;
   playbooks?: InstalledPlaybook[];
   installedPackage?: InstalledPackageMetadata;
   /** Aggregate of task and room activity; transient, reset on load. */

@@ -11,7 +11,7 @@ import { retryRead, runOnce } from "./cloud-computer-once.ts";
 import type { AppConfig } from "./config.ts";
 import { controlRefusal, type ControlState } from "./control-client.ts";
 import { COMPUTER_COPY_BUDGET_MS, HARNESS_CALL_BUDGET_MS } from "./harness-budget.ts";
-import { compileToolSchema } from "./mcp-schema-validator.ts";
+import { compileToolSchema, schemaProblems } from "./mcp-schema-validator.ts";
 import {
   CLOUD_COMPUTER_ANSWER_LOST, CLOUD_COMPUTER_ANSWERS_AGAIN, CLOUD_COMPUTER_EXEC_ANSWER_LOST, CLOUD_COMPUTER_NO_ANSWER, CLOUD_COMPUTER_REPLACEMENT_STARTING, CLOUD_COMPUTER_STILL_RESTORING,
   CLOUD_COMPUTER_STILL_WAKING, CLOUD_COMPUTER_UNREACHABLE,
@@ -81,9 +81,12 @@ let validators: Map<string, ValidateFunction> | undefined;
 export function cloudComputerCallProblem(name: unknown, args: unknown): string | null {
   validators ??= new Map(CLOUD_COMPUTER_TOOLS.map(entry => [entry.name, compileToolSchema(entry.inputSchema)]));
   const validate = typeof name === "string" ? validators.get(name) : undefined;
+  const misfit = "Tool arguments do not match the advertised input schema; use its required fields and types";
   if (!validate) return "Unknown cloud computer tool. Use one of the advertised computer tools.";
-  if (!args || typeof args !== "object" || Array.isArray(args) || !validate(args)) {
-    return "Tool arguments do not match the advertised input schema; use its required fields and types.";
+  if (!args || typeof args !== "object" || Array.isArray(args)) return misfit;
+  if (!validate(args)) {
+    const problems = schemaProblems(validate.errors);
+    return problems.length ? `${misfit}: ${problems.join("; ")}.` : misfit;
   }
   if (name === "open_url" && isRedditAddress(String((args as { url: unknown }).url))) return REDDIT_REFUSAL;
   return null;

@@ -76,6 +76,21 @@ describe("classifyError", () => {
     });
   });
 
+  it("calls dsh's Messages transport failure transient, but not a bare transport failure", () => {
+    const text = "Internal error: turn failed: DeepSeek Messages transport failed (session/prompt)";
+    expect(classifyError(new Error(text))).toEqual({ transient: true, reason: "connection_reset" });
+    expect(classifyError({ text })).toEqual({ transient: true, reason: "connection_reset" });
+    expect(classifyError({ exitCode: 1, stderr: text })).toEqual({ transient: true, reason: "connection_reset" });
+    // A bare "transport failed" (e.g. an MCP server's) may already have done work: stays terminal.
+    expect(classifyError({ text: "MCP transport failed; execution outcome may be uncertain" }))
+      .toEqual({ transient: false, reason: "unknown" });
+  });
+
+  it("keeps a certificate-wrapped Messages transport failure terminal", () => {
+    const text = "DeepSeek Messages transport failed: SSL: CERTIFICATE_VERIFY_FAILED";
+    expect(classifyError({ text })).toEqual({ transient: false, reason: "unknown" });
+  });
+
   it.each([
     ["Internal error: Internal service failure (session/new, ServiceUnavailableError)", "server_error"],
     ["ServiceUnavailableError: upstream unavailable", "server_error"],

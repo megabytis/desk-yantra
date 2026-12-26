@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { createServer as createTlsServer } from "node:tls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { EmailError, inboxEntry, openGuard, readsAsHeaders, safeAttachmentName, saveAttachment, testMailbox, testSending } from "./client.ts";
+import { EmailError, inboxEntry, openGuard, readsAsHeaders, resolveMailboxPath, safeAttachmentName, saveAttachment, testMailbox, testSending } from "./client.ts";
 
 const PASSWORD = "fake-password-never-to-be-sent";
 const root = mkdtempSync(join(tmpdir(), "omb-mail-client-"));
@@ -94,6 +94,41 @@ describe("a connection test reads a real header", () => {
     expect(readsAsHeaders("From: Ada <ada@example.net>\r\nSubject: Hi\r\n")).toBe(true);
     expect(readsAsHeaders("Subject: )\r\n")).toBe(true);
     for (const broken of [")", " )", "", "\r\n", "* 1 FETCH (BODY[HEADER] {0}"]) expect(readsAsHeaders(broken), JSON.stringify(broken)).toBe(false);
+  });
+});
+
+describe("a mailbox name in words", () => {
+  const boxes = [
+    { path: "INBOX", specialUse: "\\Inbox" },
+    { path: "[Gmail]/Sent", specialUse: "\\Sent", delimiter: "/" },
+    { path: "[Gmail]/Drafts", specialUse: "\\Drafts", delimiter: "/" },
+    { path: "[Gmail]/Trash", specialUse: "\\Trash", delimiter: "/" },
+    { path: "Archive/2024", delimiter: "/" },
+  ];
+
+  it("keeps an exact name, and finds one whatever its case", () => {
+    expect(resolveMailboxPath(boxes, "INBOX")).toBe("INBOX");
+    expect(resolveMailboxPath(boxes, "inbox")).toBe("INBOX");
+    expect(resolveMailboxPath(boxes, "[gmail]/sent")).toBe("[Gmail]/Sent");
+  });
+
+  it("finds a nested folder by its bare name or its role", () => {
+    expect(resolveMailboxPath(boxes, "Sent")).toBe("[Gmail]/Sent");
+    expect(resolveMailboxPath(boxes, "sent items")).toBe("[Gmail]/Sent");
+    expect(resolveMailboxPath(boxes, "Draft")).toBe("[Gmail]/Drafts");
+    expect(resolveMailboxPath(boxes, "Deleted Items")).toBe("[Gmail]/Trash");
+    expect(resolveMailboxPath(boxes, "2024")).toBe("Archive/2024");
+  });
+
+  it("an exact folder beats a nested one with the same leaf", () => {
+    const nested = [...boxes, { path: "Sent", delimiter: "/" }];
+    expect(resolveMailboxPath(nested, "Sent")).toBe("Sent");
+  });
+
+  it("leaves an unknown or ambiguous name as asked, for the server to refuse", () => {
+    expect(resolveMailboxPath(boxes, "Nope")).toBe("Nope");
+    const ambiguous = [...boxes, { path: "Work/Sent", specialUse: "\\Sent", delimiter: "/" }];
+    expect(resolveMailboxPath(ambiguous, "Sent")).toBe("Sent");
   });
 });
 

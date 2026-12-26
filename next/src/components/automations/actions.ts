@@ -39,8 +39,25 @@ export function useAutomationActions() {
     dispatch({ type: "webhookPatched", webhook: response.webhook });
   });
 
+  const openRun = (automation: Automation, run: RoutineRun | undefined) => {
+    const bot = state.bots.find((candidate) => candidate.id === automation.botId);
+    const threadId = run?.executionThreadId ?? run?.threadId;
+    if (bot && threadId) openBotThread(dispatch, bot, threadId, showThreads);
+  };
+
   const runNow = (automation: Automation) => attempt(`run:${automation.id}`, () => automation.kind === "schedule"
-    ? new Promise<void>((resolve, reject) => dispatch({ type: "runRoutine", routineId: automation.id, onStarted: () => resolve(), onError: reject }))
+    ? new Promise<void>((resolve, reject) => dispatch({
+        type: "runRoutine",
+        routineId: automation.id,
+        onStarted: (run) => {
+          if (run) {
+            dispatch({ type: "routineRunPatched", run });
+            openRun(automation, run);
+          }
+          resolve();
+        },
+        onError: reject,
+      }))
     : api(`/api/webhooks/${automation.id}/test`, { method: "POST", body: JSON.stringify({ event: "openmaus.test", message: "A test run from Automations" }) }));
 
   /** Asks once (a person deleting their own automation), then deletes it. */
@@ -77,11 +94,6 @@ export function useAutomationActions() {
     setCopied(webhookId);
     setTimeout(() => setCopied((current) => (current === webhookId ? null : current)), 1_800);
   });
-
-  const openRun = (automation: Automation, run: RoutineRun | undefined) => {
-    const bot = state.bots.find((candidate) => candidate.id === automation.botId);
-    if (bot && run?.threadId) openBotThread(dispatch, bot, run.threadId, showThreads);
-  };
 
   /** Stops a run that waits on the person, for when the question it waits on was settled somewhere else. */
   const cancelRun = (automation: Automation, run: RoutineRun) => attempt(`cancel:${automation.id}`, async () => {

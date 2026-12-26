@@ -51,6 +51,38 @@ it("writes only inside the opted-in workspace and refuses an outside path", () =
     expect(results.get(4).isError).toBeUndefined();
     expect(results.get(4).content[0].text).toContain("/workspace");
     expect(results.get(5).isError).toBe(true);
+
+    const workspaceAliasOut = execFileSync(process.execPath, ["--experimental-strip-types", join(import.meta.dirname, "local-workspace-mcp.ts")], {
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, DESK_YANTRA_LOCAL_WORKSPACE: root },
+      input: request(6, "read_file", { path: "/workspace/desk-temp/game.py" }) + "\n",
+      encoding: "utf8",
+    });
+    const aliasResult = JSON.parse(workspaceAliasOut.trim()).result;
+    expect(aliasResult.isError).toBeUndefined();
+    expect(aliasResult.content[0].text).toContain("print('game')");
+
+    // A bot names the shared folder by its host path; run_command maps it onto /workspace inside the sandbox.
+    const hostPathOut = execFileSync(process.execPath, ["--experimental-strip-types", join(import.meta.dirname, "local-workspace-mcp.ts")], {
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, DESK_YANTRA_LOCAL_WORKSPACE: root },
+      input: [
+        request(6, "run_command", { command: `cd ${root}/desk-temp && pwd && cat game.py` }),
+        request(7, "run_command", { command: `ls ${root}/desk-temp` }),
+        request(8, "run_command", { command: `cd ${root} && pwd` }),
+      ].join("\n") + "\n",
+      encoding: "utf8",
+    });
+    const hostResults = new Map(hostPathOut.trim().split("\n").map(line => {
+      const frame = JSON.parse(line);
+      return [frame.id, frame.result] as const;
+    }));
+    expect(hostResults.size).toBe(3);
+    expect(hostResults.get(6).isError).toBeUndefined();
+    expect(hostResults.get(6).content[0].text).toContain("/workspace/desk-temp");
+    expect(hostResults.get(6).content[0].text).toContain("print('game')");
+    expect(hostResults.get(7).isError).toBeUndefined();
+    expect(hostResults.get(7).content[0].text).toContain("game.py");
+    expect(hostResults.get(8).isError).toBeUndefined();
+    expect(hostResults.get(8).content[0].text).toContain("/workspace");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

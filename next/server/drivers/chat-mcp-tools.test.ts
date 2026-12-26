@@ -1212,6 +1212,17 @@ describe("Chat MCP schema validation", () => {
     expect(() => session.validate("audit_write", { value: 42 })).not.toThrow();
   });
 
+  it("tells the model which argument failed the schema, not only that arguments did not match", async () => {
+    const commandSchema = { type: "object", properties: { command: { type: "string" }, timeout_seconds: { type: "integer", minimum: 1, maximum: 60 } },
+      required: ["command"], additionalProperties: false };
+    const f = fixture("", commandSchema);
+    const session = await f.mount();
+    expect(() => session.validate("audit_write", { command: "ls", timeout_seconds: 120 }))
+      .toThrow("timeout_seconds: must be <= 60");
+    expect(() => session.validate("audit_write", {})).toThrow("must have required property 'command'");
+    expect(() => session.validate("audit_write", { command: "ls", extra: true })).toThrow("must NOT have additional properties (extra)");
+  });
+
   it.each([false, true])("carries large images from custom and built-in servers (built-in: %s)", async local => {
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jBv0AAAAASUVORK5CYII=", "base64");
     const chunk = Buffer.alloc(2 * 1024 * 1024 + 12);

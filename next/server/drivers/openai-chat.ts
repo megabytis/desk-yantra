@@ -37,6 +37,7 @@ import { classifyContinuable, writeTurnHandoff } from "../turn-continuation.ts";
 import { KEY_REJECTED_REASON, keyRejected, noteKeyAccepted, noteKeyRejected, rejectsKey } from "../key-rejections.ts";
 import { FETCH_LIMIT_MS, fetchPastLimit, prepareChatModel } from "./openai-chat-fetch.ts";
 import { announcesAction } from "./chat-announcement.ts";
+import { checkTurnBudget } from "../execution-guardrails.ts";
 export interface OpenAIChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string | ChatContentPart[] | null;
@@ -592,6 +593,9 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
       let correctiveRounds = 0;
       const denials: string[] = [], failedCalls: string[] = [];
       const seenCalls = new Set<string>();
+      let lastContextTokens = 0;
+      let executedToolCalls = 0;
+      const turnBudget = { maxSteps: turn.maxSteps, maxToolCalls: turn.maxToolCalls, maxContextTokens: turn.maxContextTokens };
       let nudges = 0;
       let unread: string[] = [];
       const deliveredAsides: string[] = [];
@@ -622,6 +626,8 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
         }
         for (let round = 0; ; round++) {
           abort.signal.throwIfAborted();
+          const roundBudget = checkTurnBudget(turnBudget, { round, toolCalls: executedToolCalls, lastContextTokens });
+          if (!roundBudget.ok) { stopReason = "budget_exceeded"; throw new ChatProtocolError(roundBudget.message); }
             // Between rounds, never inside a tool batch.
           unread = turnEntry.asides.splice(0);
           if (unread.length) {
@@ -738,9 +744,10 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
             if (completion.usage.cachedInput !== undefined) usage.cachedInput = (usage.cachedInput ?? 0) + completion.usage.cachedInput;
             hasUsage = true;
             const contextWindow = options.models().options.find((entry) => entry.id === model)?.contextWindow;
+            lastContextTokens = completion.usage.input + completion.usage.output;
             // Accounting sums the turn; context occupancy is the latest round only.
             emit({ ...base(turn.threadId, turnId), type: "thread.token-usage.updated", ...usage,
-              contextTokens: completion.usage.input + completion.usage.output, ...(contextWindow ? { contextWindow } : {}) });
+              contextTokens: lastContextTokens, ...(contextWindow ? { contextWindow } : {}) });
           }
           // Reasoning on a tool-call round belongs to the protocol, not a final reply.
           const reply = completion.text.trim() ? completion.text : completion.toolCalls.length || unreadable ? "" : completion.reasoning;
@@ -802,6 +809,9 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
           const screenshotParts: ChatContentPart[] = [];
           for (const call of completion.toolCalls) {
             abort.signal.throwIfAborted();
+            const callBudget = checkTurnBudget({ maxToolCalls: turnBudget.maxToolCalls }, { round, toolCalls: executedToolCalls, lastContextTokens });
+            if (!callBudget.ok) { stopReason = "budget_exceeded"; throw new ChatProtocolError(callBudget.message); }
+            executedToolCalls += 1;
             let result: ChatToolResult;
             let started = false;
             let fatal: Error | undefined, title = call.function.name, skipRepeatCount = false;

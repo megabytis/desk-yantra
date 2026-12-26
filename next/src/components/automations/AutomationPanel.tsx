@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Pause, Pencil, Play, RotateCw, Trash2, X } from "lucide-react";
+import { Check, Copy, ExternalLink, Loader2, Pause, Pencil, Play, RotateCw, Square, Trash2, X } from "lucide-react";
 
 import { automationStatus, automationSubtitle, capital, lastReceived, lastWhen, runLine, STATUS_WORD, webhookCalls, type Automation } from "@/lib/automations";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
-import { isRoutineProblemRun } from "@/lib/routines";
+import { isRoutineProblemRun, type RoutineRun } from "@/lib/routines";
 import { loadWebhookCredentials, webhookCredentialStore } from "@/lib/webhook-credentials";
 import { useStore } from "@/state/store";
 import { AppEventsSection } from "./AppEventsSection";
@@ -14,6 +14,79 @@ import { FixButton, StatusMark } from "./parts";
 
 const RECENT = 5;
 const BUTTON = "flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium disabled:opacity-50";
+const ACTIVE_STATUSES = new Set(["queued", "running", "waiting"]);
+
+function formatElapsed(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1_000));
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+function LiveRunBanner({ automation, run, actions }: {
+  automation: Automation;
+  run: RoutineRun;
+  actions: ReturnType<typeof useAllAutomationActions>;
+}) {
+  const startedAt = run.startedAt ?? run.createdAt;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(id);
+  }, [run.id]);
+  const isWaiting = run.status === "waiting";
+  const isQueued = run.status === "queued";
+  const threadId = run.executionThreadId ?? run.threadId;
+  const label = isWaiting
+    ? t("automations.live.waiting")
+    : isQueued
+      ? t("automations.live.queued")
+      : t("automations.live.running");
+
+  return (
+    <section
+      data-testid="automation-live-run"
+      aria-live="polite"
+      className={cn(
+        "rounded-xl border p-3.5",
+        isWaiting ? "border-warning/40 bg-warning/10" : "border-accent/35 bg-accent/10",
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          {isWaiting
+            ? <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-warning" aria-hidden="true" />
+            : <Loader2 size={14} className="shrink-0 animate-spin text-accent-text" aria-hidden="true" />}
+          <span className={cn("truncate text-[13px] font-semibold", isWaiting ? "text-warning" : "text-ink")}>{label}</span>
+        </div>
+        <span className="shrink-0 font-mono text-[12px] text-ink-secondary">{formatElapsed(now - startedAt)}</span>
+      </div>
+      {run.attention && <p className="mt-1.5 text-[12px] leading-relaxed text-ink-secondary">{run.attention}</p>}
+      {!threadId && !run.attention && <p className="mt-1.5 text-[12px] text-ink-secondary">{t("automations.live.startingHint")}</p>}
+      <div className="mt-3 flex items-center gap-2">
+        {threadId && (
+          <button
+            type="button"
+            onClick={() => actions.openRun(automation, run)}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-semibold text-accent-ink hover:brightness-110"
+          >
+            <ExternalLink size={13} />
+            {t("automations.live.watch")}
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={Boolean(actions.busy)}
+          onClick={() => void actions.cancelRun(automation, run)}
+          className="flex items-center justify-center gap-1.5 rounded-lg border border-hairline/50 bg-control px-3 py-1.5 text-[12px] font-medium text-ink hover:bg-raised-hover disabled:opacity-50"
+        >
+          <Square size={11} />
+          {t("automations.live.stop")}
+        </button>
+      </div>
+    </section>
+  );
+}
 
 /** One automation, simply: its sentence, its status, the last five runs plus any failure not yet seen, and what can be done to it. */
 export function AutomationPanel({ automation, sentence, onClose, onEdit, onDeleted }: {
@@ -31,6 +104,9 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
   }, [automation.runs, dispatch]);
   const actions = useAllAutomationActions();
   const status = automationStatus(automation);
+  const activeRun = automation.runs.find((run) => ACTIVE_STATUSES.has(run.status));
+  const isStarting = actions.busy === `run:${automation.id}`;
+  const isRunningNow = activeRun?.status === "queued" || activeRun?.status === "running";
   const webhook = automation.kind === "webhook" ? state.webhooks.find((candidate) => candidate.id === automation.id) : undefined;
   const credential = webhook ? loadWebhookCredentials(webhookCredentialStore())[webhook.id] : undefined;
   const receiving = state.webhookIngress?.available !== false;
@@ -68,6 +144,8 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
           {reason && <span className="min-w-0 text-ink-secondary">{reason}</span>}
           <FixButton automation={automation} status={status} actions={actions} onEdit={onEdit} />
         </div>
+
+        {activeRun && <LiveRunBanner automation={automation} run={activeRun} actions={actions} />}
 
         {webhook && (
           <section className="rounded-xl border border-hairline/45 bg-inset/50 p-3.5">
@@ -130,7 +208,7 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
               const line = runLine(run);
               return (
                 <li key={run.id}>
-                  <button type="button" disabled={!run.threadId} onClick={() => actions.openRun(automation, run)} title={run.threadId ? t("automations.panel.open") : undefined}
+                  <button type="button" disabled={!(run.executionThreadId ?? run.threadId)} onClick={() => actions.openRun(automation, run)} title={(run.executionThreadId ?? run.threadId) ? t("automations.panel.open") : undefined}
                     className="flex w-full items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-raised disabled:hover:bg-transparent">
                     <span className="shrink-0 text-ink-secondary">{line.when}</span>
                     <span className={cn("shrink-0 font-semibold", line.mark === "✓" ? "text-success" : line.mark === "✗" ? "text-danger" : "text-warning")}>{line.mark}</span>
@@ -144,7 +222,7 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
       </div>
 
       <div className="grid grid-cols-2 gap-2 border-t border-hairline/40 px-5 py-3.5">
-        <button type="button" disabled={Boolean(actions.busy)} onClick={() => void actions.runNow(automation)} className={cn(BUTTON, "bg-accent text-accent-ink hover:brightness-110")}><Play size={14} />{actions.busy === `run:${automation.id}` ? t("automations.starting") : t("automations.runNow")}</button>
+        <button type="button" disabled={Boolean(actions.busy) || isRunningNow} onClick={() => void actions.runNow(automation)} className={cn(BUTTON, "bg-accent text-accent-ink hover:brightness-110")}>{isStarting || isRunningNow ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}{isStarting ? t("automations.starting") : isRunningNow ? t("automations.live.running") : t("automations.runNow")}</button>
         {status.state !== "done" && <button type="button" disabled={Boolean(actions.busy)} onClick={() => void actions.toggle(automation)} className={cn(BUTTON, "border border-hairline/50 bg-control text-ink hover:bg-raised-hover")}>{automation.enabled ? <Pause size={14} /> : <Play size={14} />}{automation.enabled ? t("automations.pause") : t("automations.resume")}</button>}
         <button type="button" onClick={onEdit} className={cn(BUTTON, "text-ink hover:bg-raised")}><Pencil size={14} />{t("automations.edit")}</button>
         <button type="button" disabled={Boolean(actions.busy)} onClick={() => void actions.remove(automation, t("automations.deleteConfirm", { sentence })).then((gone) => { if (gone) onDeleted(); })} className={cn(BUTTON, "text-danger hover:bg-danger/10")}><Trash2 size={14} />{t("automations.delete")}</button>

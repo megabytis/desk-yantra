@@ -1372,7 +1372,23 @@ export function EventDetails({
       type: "runRoutine",
       routineId: routine.id,
       // Prefer later SSE records over this response, which may already be stale.
-      onStarted: setSubmittedRun,
+      onStarted: (started) => {
+        setSubmittedRun(started);
+        if (started) {
+          dispatch({ type: "routineRunPatched", run: started });
+          const nextThreadId = started.executionThreadId ?? started.threadId;
+          if (nextThreadId) {
+            if (isRoomGoal && goalGroupId) {
+              dispatch({ type: "switchGroupTask", groupId: goalGroupId, threadId: nextThreadId });
+              onOpenRoom(goalGroupId);
+              onClose();
+            } else if (primary) {
+              openBotThread(dispatch, primary, nextThreadId, showThreads);
+              onClose();
+            }
+          }
+        }
+      },
       onError: (cause) => setError(cause instanceof Error ? cause.message : String(cause)),
       onSettled: () => {
         runNowPending.current = false;

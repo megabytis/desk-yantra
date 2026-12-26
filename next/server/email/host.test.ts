@@ -84,6 +84,18 @@ describe("a turn's Email tools", () => {
     expect(JSON.stringify(rows)).not.toContain("Body");
   });
 
+  it("saving a draft files it over IMAP without sending, marks nothing, and needs no outgoing server", async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    const { marked, rows, call } = await fixture({ saveDraft: (async (_a: unknown, _g: unknown, input: Record<string, unknown>) => { saved.push(input); return { messageId: "<draft@x>", mailbox: "[Gmail]/Drafts", uid: 42 }; }) as never });
+    const answer = await call("EMAIL_SAVE_DRAFT", { to: ["a@b.example"], subject: "Draft hi", text: "Body" });
+    expect(answer.isError).toBeUndefined();
+    expect(JSON.parse(answer.content[0]!.text)).toMatchObject({ account: "me@shop.example", mailbox: "[Gmail]/Drafts", uid: 42 });
+    expect(saved).toEqual([{ to: ["a@b.example"], subject: "Draft hi", text: "Body" }]);
+    expect(marked).toEqual([]);
+    expect(rows).toEqual([]);
+    expect(JSON.stringify(answer)).not.toContain("Body");
+  });
+
   it("a send the outgoing server refuses for good stops sends until the person fixes it; one that may pass doesn't", async () => {
     const server = { host: "smtp.shop.example", port: 587, secure: false };
     let fault: "password" | "no-answer" = "no-answer";
@@ -175,7 +187,7 @@ describe("a turn's Email tools", () => {
     const { host } = await fixture();
     const { tools } = await host.handle({ method: "tools/list" }, { botId: "b1", threadId: "t1" }, () => {}) as unknown as { tools: Array<{ name: string; annotations: { readOnlyHint: boolean } }> };
     expect(tools.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name)).toEqual(EMAIL_READ_TOOL_NAMES);
-    expect(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name)).toEqual(["EMAIL_SEND_MESSAGE"]);
+    expect(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name)).toEqual(["EMAIL_SEND_MESSAGE", "EMAIL_SAVE_DRAFT"]);
   });
 
   it("a turn no longer active is refused before anything runs", async () => {

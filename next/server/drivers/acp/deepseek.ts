@@ -71,6 +71,22 @@ export function dshHome(env: Record<string, string | undefined>): string {
 
 const nonEmpty = (value: unknown): boolean => typeof value === "string" && value.trim() !== "";
 
+/** dsh answers a session/prompt whose request to the Messages API never got through with wording
+ * like "Internal error: turn failed: DeepSeek Messages transport failed (session/prompt)" (seen 7x on
+ * 2026-12-12, each losing the whole turn). The model was never reached, so the core's startup recovery
+ * may let a backup engine answer — but only its own untouched checks (no text, item, tool or question
+ * produced) prove nothing already ran, the same bargain as OpenCode's hook. A generic "transport
+ * failed" is not this. */
+export function deepseekPromptUnreachedModel(error: unknown): boolean {
+  const text = error instanceof Error ? error.message
+    : typeof error === "string" ? error
+    : error && typeof error === "object"
+      ? [ (error as any).message, (error as any).data?.message, (error as any).data?.details ]
+          .filter((part) => typeof part === "string").join(" ")
+      : "";
+  return /\bMessages transport failed\b/i.test(text);
+}
+
 /** dsh 0.2.1 writes `version: 1` with the key under `refs:`; it also migrates
  * the pre-release flat layout (the key at the top level), so both count. An
  * empty or quoted-empty value is "no key": dsh treats it as a boot error. */
@@ -352,6 +368,8 @@ export const deepseekSupport: AcpSupport = {
     if (current && values.includes(current)) return current;
     return null;
   },
+
+  promptUnreachedModel: deepseekPromptUnreachedModel,
 
   // House convention for ACP harnesses: the persona rides in the prompt text.
   buildPromptText: (turn) => (turn.system ? `${turn.system}\n\n${turn.text}` : turn.text),

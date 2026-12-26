@@ -596,7 +596,13 @@ function allowOwnedDirectories(env: Record<string, string | undefined>, botId: s
     }
   }
   const directories = openCodeOwnedDirectories(botId, cwd);
-  if (!directories.length) return;
+  // Read-only web search & fetch should not stall or auto-cancel on non-fullAuto OpenCode turns unless explicitly denied.
+  if (permission.websearch === undefined) permission.websearch = "allow";
+  if (permission.webfetch === undefined) permission.webfetch = "allow";
+  if (!directories.length) {
+    env.OPENCODE_PERMISSION = JSON.stringify(permission);
+    return;
+  }
   const existing = permission.external_directory;
   // OpenCode evaluates rules in order and the last match wins.
   let rules: Record<string, unknown>;

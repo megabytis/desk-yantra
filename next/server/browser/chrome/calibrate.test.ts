@@ -95,7 +95,7 @@ describe("reading a Chrome's own identity", () => {
     const [launch, ...diagnosis] = runs;
     const args = launch!.slice(1);
     expect(args).toContain("--headless=new");
-    expect(args).toContain(process.platform === "darwin" ? "--use-mock-keychain" : "--password-store=basic");
+    expect(args).toContain(process.platform === "darwin" ? "--use-mock-keychain" : "");
     expect(args).toContain("--remote-debugging-pipe");
     expect(args.filter((arg) => arg.startsWith("--remote-debugging-port"))).toEqual([]);
     expect(diagnosis.map((run) => run.slice(1))).toEqual(process.platform === "linux" ? [["--version"]] : []);

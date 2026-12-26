@@ -16,7 +16,7 @@ import { isRemoteMcpServer, parseStoredMcpServer, type StoredStdioMcpServer } fr
 import type { McpKeys } from "../vault/mcp-keys.ts";
 import { canUseMcpServer } from "../../shared/tool-scope.ts";
 
-type Bot = { id: string; name: string; mcpServers?: string[]; toolScope?: unknown; alwaysAllow?: string[] };
+type Bot = { id: string; name: string; section?: string; mcpServers?: string[]; toolScope?: unknown; alwaysAllow?: string[] };
 /** A server left out of a bot's turns, with why; `key`: its Vault key is off, as against it not starting. */
 export type McpServerOff = { name: string; error: string; key?: true };
 
@@ -119,12 +119,83 @@ export function createMcpServersHost(deps: McpServersHostDeps) {
       },
     };
   };
+  const googleSheets = (): StdioMcpSpec | null => {
+    const creds = process.env.DESK_YANTRA_GOOGLE_SHEETS_CREDENTIALS;
+    if (!creds || !isAbsolute(creds) || !existsSync(creds) || deps.boxed()) return null;
+    const bundled = import.meta.url.endsWith(".js");
+    return {
+      command: process.execPath,
+      args: bundled
+        ? [join(import.meta.dirname, "google-sheets-mcp.js")]
+        : ["--experimental-strip-types", join(import.meta.dirname, "..", "google-sheets-mcp.ts")],
+      env: {
+        ELECTRON_RUN_AS_NODE: "1",
+        DESK_YANTRA_GOOGLE_SHEETS_CREDENTIALS: creds,
+        ...(process.env.DESK_YANTRA_GOOGLE_SHEET_ID ? { DESK_YANTRA_GOOGLE_SHEET_ID: process.env.DESK_YANTRA_GOOGLE_SHEET_ID } : {}),
+      },
+    };
+  };
+  const webSearch = (): StdioMcpSpec | null => {
+    if (process.env.DESK_YANTRA_WEB_SEARCH === "0" || deps.boxed()) return null;
+    const bundled = import.meta.url.endsWith(".js");
+    return {
+      command: process.execPath,
+      args: bundled
+        ? [join(import.meta.dirname, "web-search-mcp.js")]
+        : ["--experimental-strip-types", join(import.meta.dirname, "..", "web-search-mcp.ts")],
+      env: {
+        ELECTRON_RUN_AS_NODE: "1",
+        ...(process.env.DESK_YANTRA_EXA_MCP_URL ? { DESK_YANTRA_EXA_MCP_URL: process.env.DESK_YANTRA_EXA_MCP_URL } : {}),
+      },
+    };
+  };
+  const jobHuntMcp = (bot: Bot): StdioMcpSpec | null => {
+    if (process.env.DESK_YANTRA_JOB_HUNT === "0" || deps.boxed()) return null;
+    const enabled = bot.section !== "Export Business" && (bot.name === "Desk Yantra" || (bot.mcpServers?.includes("desk_job_hunt") ?? false));
+    if (!enabled) return null;
+    const bundled = import.meta.url.endsWith(".js");
+    return {
+      command: process.execPath,
+      args: bundled
+        ? [join(import.meta.dirname, "job-hunt", "mcp.js")]
+        : ["--experimental-strip-types", join(import.meta.dirname, "..", "job-hunt", "mcp.ts")],
+      env: {
+        ELECTRON_RUN_AS_NODE: "1",
+        DESK_YANTRA_JOB_HUNT_DB: join(deps.dataDir, "job-hunt.db"),
+        ...(process.env.DESK_YANTRA_JOB_CSV ? { DESK_YANTRA_JOB_CSV: process.env.DESK_YANTRA_JOB_CSV } : {}),
+        ...(process.env.DESK_YANTRA_EXA_MCP_URL ? { DESK_YANTRA_EXA_MCP_URL: process.env.DESK_YANTRA_EXA_MCP_URL } : {}),
+      },
+    };
+  };
+  const exportMcp = (bot: Bot): StdioMcpSpec | null => {
+    const enabled = bot.section === "Export Business" || (bot.mcpServers?.includes("desk_export") ?? false);
+    if (!enabled || deps.boxed()) return null;
+    const bundled = import.meta.url.endsWith(".js");
+    return {
+      command: process.execPath,
+      args: bundled
+        ? [join(import.meta.dirname, "export", "mcp.js")]
+        : ["--experimental-strip-types", join(import.meta.dirname, "..", "export", "mcp.ts")],
+      env: {
+        ELECTRON_RUN_AS_NODE: "1",
+        DESK_YANTRA_EXPORT_DB: join(deps.dataDir, "export.db"),
+      },
+    };
+  };
   const configured = (bot: Bot): Record<string, McpServerSpec> => {
     const servers = customMcpServers(deps.cfg(), bot.mcpServers, bot.id);
     const shared = localWorkspace();
     if (shared) servers.desk_local_workspace = shared;
     const desktop = hyprlandDesktop();
     if (desktop) servers.desk_hyprland_desktop = desktop;
+    const sheets = googleSheets();
+    if (sheets) servers.desk_google_sheets = sheets;
+    const search = webSearch();
+    if (search) servers.desk_web_search = search;
+    const exp = exportMcp(bot);
+    if (exp) servers.desk_export = exp;
+    const jh = jobHuntMcp(bot);
+    if (jh) servers.desk_job_hunt = jh;
     return deps.policy(servers);
   };
   /** The bot's servers with their Vault keys read, and those whose key it can't have now, with why. */
@@ -159,6 +230,10 @@ export function createMcpServersHost(deps: McpServersHostDeps) {
       if (shared) configured.desk_local_workspace = shared;
       const desktop = hyprlandDesktop();
       if (desktop) configured.desk_hyprland_desktop = desktop;
+      const sheets = googleSheets();
+      if (sheets) configured.desk_google_sheets = sheets;
+      const search = webSearch();
+      if (search) configured.desk_web_search = search;
       return Object.fromEntries(Object.entries(configured).filter(([name, server]) => !deps.keys || deps.keys.resolve(name, server).ok));
     },
     users: (name) => deps.bots().filter((bot) => started(bot).includes(name)),

@@ -197,7 +197,7 @@ it("starts a server with its key read from the Vault, tells a bot the item keeps
   expect(JSON.stringify(cfg.mcpServers)).not.toContain("sk_fake-mounted");
   expect(started.find((line) => line.startsWith("stripe:"))).toContain(`vault:${secret.id}`);
   expect(host.mounted(IRIS).plain).toEqual({ command: "npx", args: ["plain-mcp"], env: { TOKEN: "plain-value" } });
-  expect(Object.keys(host.mounted(PAUL))).toEqual(["plain"]);
+  expect(Object.keys(host.mounted(PAUL))).toEqual(["plain", "desk_web_search"]);
   expect(host.off(PAUL)).toEqual([{ name: "stripe", error: expect.stringContaining("kept to other bots"), key: true }]);
   expect(host.listing({ name: "stripe" })).toEqual({ name: "stripe" });
   vault.removeSecret(secret.id);

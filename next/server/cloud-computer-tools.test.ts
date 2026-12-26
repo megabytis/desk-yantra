@@ -72,6 +72,11 @@ const rpc = (request: unknown, gate: { held: boolean; reason?: "person"; blocked
 };
 
 describe("cloud computer tools", () => {
+  it("says which cloud tool argument failed the schema", () => {
+    expect(tools.cloudComputerCallProblem("click", { x: "1; touch marker", y: 4 })).toContain("x: must be integer");
+    expect(tools.cloudComputerCallProblem("move", { x: 1, y: 2, after: "rm -rf /" })).toContain("must NOT have additional properties (after)");
+  });
+
   it("lists the same thirteen tools for every engine", async () => {
     const listed = await rpc({ method: "tools/list", params: {} }).done as { tools: Array<{ name: string; description: string; inputSchema: { properties: Record<string, { description?: string }> } }> };
     expect(listed.tools.map(tool => tool.name)).toEqual([

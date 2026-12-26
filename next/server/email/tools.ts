@@ -2,7 +2,7 @@
 // engine's normal approval quiets them and asks about a send.
 import type { ValidateFunction } from "ajv";
 
-import { EMAIL_TOOL_NAMES, type EmailToolName } from "../../shared/email.ts";
+import { EMAIL_READ_TOOL_NAMES, EMAIL_TOOL_NAMES, type EmailToolName } from "../../shared/email.ts";
 import { compileToolSchema, schemaProblems } from "../mcp-schema-validator.ts";
 import { checkSendBudget, MAX_INLINE_BASE64_CHARS, inlineAttachments, LIST_MAX } from "./client.ts";
 
@@ -31,6 +31,10 @@ export const EMAIL_TOOLS = [
       html: { type: "string", minLength: 1, maxLength: 200_000 },
       inline_images: { type: "array", maxItems: 4, items: { type: "object", additionalProperties: false, required: ["cid", "data_base64"], properties: { cid: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}$" }, data_base64: { type: "string", maxLength: MAX_INLINE_BASE64_CHARS } } } },
       mailbox: MAILBOX, reply_to_uid: { type: "integer", minimum: 1 } }, ["to", "subject", "text"], { readOnlyHint: false, destructiveHint: true, openWorldHint: true }),
+  tool("EMAIL_SAVE_DRAFT", "Save a draft in the mailbox's Drafts folder over IMAP, without sending. Same fields as EMAIL_SEND_MESSAGE; it needs no outgoing server, so a broken sending setup doesn't block saving a draft.",
+    { account: ACCOUNT, to: ADDRESSES("Who it goes to."), cc: ADDRESSES("Copy."), bcc: ADDRESSES("Blind copy."), subject: { type: "string", maxLength: 500, pattern: "^[^\\r\\n]*$" }, text: { type: "string", minLength: 1, maxLength: 200_000 },
+      html: { type: "string", minLength: 1, maxLength: 200_000 },
+      inline_images: { type: "array", maxItems: 4, items: { type: "object", additionalProperties: false, required: ["cid", "data_base64"], properties: { cid: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}$" }, data_base64: { type: "string", maxLength: MAX_INLINE_BASE64_CHARS } } } } }, ["to", "subject", "text"], { readOnlyHint: false, destructiveHint: false, openWorldHint: true }),
 ] as const;
 
 export type EmailTool = (typeof EMAIL_TOOLS)[number];
@@ -40,7 +44,7 @@ export function isEmailToolName(name: unknown): name is EmailToolName {
   return typeof name === "string" && (EMAIL_TOOL_NAMES as readonly string[]).includes(name);
 }
 
-export const isEmailRead = (name: EmailToolName) => name !== "EMAIL_SEND_MESSAGE";
+export const isEmailRead = (name: EmailToolName) => (EMAIL_READ_TOOL_NAMES as readonly string[]).includes(name);
 
 let validators: Map<string, ValidateFunction> | undefined;
 export function emailToolCallProblem(name: unknown, args: unknown): string | null {
@@ -50,7 +54,7 @@ export function emailToolCallProblem(name: unknown, args: unknown): string | nul
   if (!args || typeof args !== "object" || Array.isArray(args) || !validate(args)) {
     return `Tool arguments do not match the advertised input schema: ${schemaProblems(validate.errors).join("; ") || "use its required fields and types"}.`;
   }
-  if (name === "EMAIL_SEND_MESSAGE") {
+  if (name === "EMAIL_SEND_MESSAGE" || name === "EMAIL_SAVE_DRAFT") {
     try { checkSendBudget(args); inlineAttachments((args as { inline_images?: import("./client.ts").InlineImage[] }).inline_images); }
     catch (error) { return (error as Error).message; }
   }

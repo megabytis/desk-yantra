@@ -42,6 +42,10 @@ const TRANSIENT_PATTERNS: Array<{ pattern: RegExp; reason: TransientReason }> = 
       /\b(?:econnreset|econnrefused|epipe|etimedout|eai_again|unexpected_eof_while_reading|connection reset|connection refused|socket hang up|network error|fetch failed)\b/i,
     reason: "connection_reset",
   },
+  // DeepSeek Harness (dsh) names its model-API transport failure "DeepSeek Messages transport failed
+  // (session/prompt)": the prompt never reached the model. The specific phrase only — a bare
+  // "transport failed" (e.g. an MCP server's) may already have done work, so it stays terminal.
+  { pattern: /\bMessages transport failed\b/i, reason: "connection_reset" },
   { pattern: /\btimeout(ed)?\b|\btimed? out\b/i, reason: "timeout" },
 ];
 

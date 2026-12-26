@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-
 import { removeTempDir } from "../../testing/cleanup.ts";
 import { batchQuote, browserLanguage, browserTimeZone, languageList, launcherFlags, launcherPath, launcherScript, primaryScreen, writeLauncher, type LauncherSettings } from "./wrapper.ts";
 
@@ -26,8 +25,12 @@ describe("the launcher agent-browser runs instead of Chrome", () => {
     expect(launcherFlags(settings, "darwin")).toEqual([
       "--disable-blink-features=AutomationControlled", `--user-agent=${UA}`, "--screen-info={1512x982}", "--lang=en-IN", "--use-mock-keychain",
     ]);
-    expect(launcherFlags(settings, "linux").at(-1)).toBe("--password-store=basic");
-    expect(launcherFlags(settings, "win32").at(-1)).toBe("--lang=en-IN");
+    expect(launcherFlags(settings, "linux")).toEqual([
+      "--disable-blink-features=AutomationControlled", `--user-agent=${UA}`, "--screen-info={1512x982}", "--lang=en-IN",
+    ]);
+    expect(launcherFlags(settings, "win32")).toEqual([
+      "--disable-blink-features=AutomationControlled", `--user-agent=${UA}`, "--screen-info={1512x982}", "--lang=en-IN",
+    ]);
     expect(launcherFlags({ ...settings, language: undefined }, "darwin")).not.toContainEqual(expect.stringMatching(/^--lang/u));
   });
 
@@ -56,7 +59,7 @@ describe("the launcher agent-browser runs instead of Chrome", () => {
       "#!/bin/sh",
       "TZ='Asia/Kolkata'",
       "export TZ",
-      `exec '/opt/it'\\''s/chrome' "$@" '--disable-blink-features=AutomationControlled' '--user-agent=${UA}' '--screen-info={1512x982}' '--lang=en-IN' '--password-store=basic'`,
+      `exec '/opt/it'\\''s/chrome' "$@" '--disable-blink-features=AutomationControlled' '--user-agent=${UA}' '--screen-info={1512x982}' '--lang=en-IN'`,
       "",
     ]);
   });
@@ -107,7 +110,7 @@ describe("the launcher of a Team Cloud's boxed browsers", () => {
 
   it("is the plain launcher off a team", () => {
     expect(launcherScript(settings, "linux")).not.toContain("bwrap");
-    expect(launcherScript(settings, "linux").split("\n").at(-2)).toMatch(/^exec '\/opt\/chrome\/chrome' "\$@" /u);
+    expect(launcherScript(settings, "linux").split("\n").at(-2)).toMatch(/^exec '\/opt\/chrome\/chrome' "\$@"/u);
   });
 });
 

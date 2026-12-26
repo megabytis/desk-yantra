@@ -13,18 +13,21 @@ import { conversationLanguage, serverLine } from "../server-lines.ts";
 import { boxUploadsDir } from "../bot-box/plan.ts";
 import { harnessMcpTokenEnv } from "../harness-mcp-token.ts";
 import { AGENTS_NODE_FLAG, SPAWNED_PROXIES } from "../proxy-paths.ts";
-import { EmailError, LASTING_SENDING_FAULTS, LIST_MAX, listMailboxes, listMessages, readMessage, searchMessages, sendMessage, SendingError } from "./client.ts";
+import { EmailError, LASTING_SENDING_FAULTS, LIST_MAX, listMailboxes, listMessages, readMessage, saveDraft, searchMessages, sendMessage, SendingError } from "./client.ts";
 import { EMAIL_CANT_SEND_PROMPT, EMAIL_CANT_SEND_TEXT, EMAIL_INSTRUCTIONS, EMAIL_NOT_CONNECTED_TEXT, EMAIL_NOT_SENT_TEXT, EMAIL_PROMPT, EMAIL_TO_CONNECT_PROMPT } from "./instructions.ts";
 import { sendingProblem, type EmailService } from "./service.ts";
 import type { EmailAccount } from "./store.ts";
 import { EMAIL_TOOLS, emailError, emailText, emailToolCallProblem, isEmailRead, isEmailToolName, type EmailTool, type EmailToolResult } from "./tools.ts";
 import { serverTurnedOff } from "../drivers/agents-tool-groups.ts";
+import { checkExportOutreachGate } from "../export/outreach-gate.ts";
+import { isGenericInboxEmail } from "../job-hunt/pipeline.ts";
 
 export const EMAIL_INTERNAL_MCP_PATH = "/api/internal/email/mcp";
 
 export interface EmailBot {
   id: string;
   name: string;
+  section?: string;
   color?: string;
   composio?: boolean;
   connectorTools?: Record<string, ConnectorToolGrant>;
@@ -45,7 +48,7 @@ export interface EmailHostDeps {
   /** Calls back on what the store changes. */
   onChange?(listener: (change: { type: string; threadId?: string; botId?: string }) => void): unknown;
   /** Test seams. */
-  run?: Partial<{ listMailboxes: typeof listMailboxes; listMessages: typeof listMessages; searchMessages: typeof searchMessages; readMessage: typeof readMessage; sendMessage: typeof sendMessage }>;
+  run?: Partial<{ listMailboxes: typeof listMailboxes; listMessages: typeof listMessages; searchMessages: typeof searchMessages; readMessage: typeof readMessage; sendMessage: typeof sendMessage; saveDraft: typeof saveDraft }>;
 }
 
 /** Whether this bot gets the Email tools at all: off with connected apps off, or with a scope or grant record that leaves it out. */
@@ -83,7 +86,7 @@ export function createEmailHost(deps: EmailHostDeps) {
       for (const bot of bots) gone(join(root, bot, change.threadId));
     }
   });
-  const run = { listMailboxes, listMessages, readMessage, searchMessages, sendMessage, ...deps.run };
+  const run = { listMailboxes, listMessages, readMessage, searchMessages, sendMessage, saveDraft, ...deps.run };
   const allowedHere = () => deps.appAllowed?.() ?? true;
   const shown = (bot: EmailBot) => emailAllowedFor(bot) && !serverTurnedOff(bot.toolsOff, "email");
   const mounts = (bot: EmailBot) => allowedHere() && service.mounted() && shown(bot);
@@ -116,6 +119,9 @@ export function createEmailHost(deps: EmailHostDeps) {
           threading = { ...(original.messageId ? { inReplyTo: original.messageId } : {}), ...(references.length ? { references: references.join(" ") } : {}) };
         }
         return emailText({ account: from, ...await run.sendMessage(mailbox, guard, { to: args.to, subject: args.subject, text: args.text, ...pick(args, ["cc", "bcc", "html", "inline_images"]), ...threading }, assertActive) });
+      }
+      case "EMAIL_SAVE_DRAFT": {
+        return emailText({ account: from, ...await run.saveDraft(mailbox, guard, { to: args.to, subject: args.subject, text: args.text, ...pick(args, ["cc", "bcc", "html", "inline_images"]) }, assertActive) });
       }
     }
   }
@@ -159,6 +165,26 @@ export function createEmailHost(deps: EmailHostDeps) {
       const bot = deps.bot(capability.botId);
       appendDecision(deps.dataDir, { threadId: capability.threadId, botId: capability.botId, ...(bot ? { botName: bot.name } : {}), tool: name, decision: allowed.ok ? "auto-approved" : "auto-denied", source: "connector-scope", rule: allowed.rule });
       if (!allowed.ok) return emailError(allowed.text);
+      if (name === "EMAIL_SEND_MESSAGE" || name === "EMAIL_SAVE_DRAFT") {
+        const recipients = [
+          ...(Array.isArray(args.to) ? args.to : []),
+          ...(Array.isArray(args.cc) ? args.cc : []),
+          ...(Array.isArray(args.bcc) ? args.bcc : []),
+        ].filter((entry): entry is string => typeof entry === "string");
+        const gate = checkExportOutreachGate({ dataDir: deps.dataDir, bot, toolName: name, recipients });
+        if (!gate.ok) return emailError(gate.error);
+        if (name === "EMAIL_SAVE_DRAFT" && bot?.name === "Desk Yantra") {
+          for (const recipient of recipients) {
+            const addr = recipient.match(/<([^>]+)>/)?.[1] ?? recipient;
+            if (isGenericInboxEmail(addr)) {
+              return emailError(`Blocked generic inbox "${addr.trim()}". Cold-email drafts for Job Hunt may ONLY go to a named individual with a green Verified badge in Apollo.`);
+            }
+          }
+          if (recipients.length > 1 || (Array.isArray(args.cc) && args.cc.length > 0) || (Array.isArray(args.bcc) && args.bcc.length > 0)) {
+            return emailError("Blocked: Job Hunt drafts must be 1-on-1 (single recipient in 'to', no CC/BCC).");
+          }
+        }
+      }
       const mailbox = account(args.account);
       if ("content" in mailbox) return mailbox;
       const cantSend = name === "EMAIL_SEND_MESSAGE" ? sendingProblem(mailbox) : undefined;

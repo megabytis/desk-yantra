@@ -273,7 +273,7 @@ describe.skipIf(process.platform === "win32").each(["desktop", "home"] as const)
     expect((await browse(f, threads[0]!)).body.result.isError).toBeFalsy();
     const waiting = await browse(f, threads[1]!);
     expect(waiting.status, "the second thread's call is answered, not refused").toBe(200);
-    expect(waiting.body.result).toEqual({ isError: true, content: [{ type: "text", text: browserBusyText(500) }] });
+    expect(waiting.body.result, "a seat wait is not a tool failure").toEqual({ content: [{ type: "text", text: browserBusyText(500) }] });
     expect((await rows(f, threads[1]!)).find((name) => name.startsWith("Waiting for the browser")), "the person sees why").toContain("Scout is using it");
     expect((await busyThreads(f, botId)).sort(), "both threads run at once").toEqual([...threads].sort());
     f.finish(threads[0]!);

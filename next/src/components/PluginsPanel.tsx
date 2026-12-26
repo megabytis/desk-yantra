@@ -613,7 +613,7 @@ export function PluginsPanel() {
           ) : (
             <SavedKeysReset notice />
           )}
-          {setupNotice && filter !== "mcp" && (
+          {configured && setupNotice && filter !== "mcp" && (
             <div
               className={cn(
                 "mb-3 rounded-xl px-4 py-3 text-[13px]",
@@ -655,7 +655,7 @@ export function PluginsPanel() {
           {filter !== "mcp" && (
             <div data-apps-grid className="@container flex flex-col gap-7 pt-1">
               {!sections.some((section) => section.kind === "connected") && renderSuggested()}
-              {sections.filter((section) => section.kind !== "all").map((section) => section.kind === "connected" ? (
+              {sections.filter((section) => section.kind !== "all" && (configured || section.kind === "connected")).map((section) => section.kind === "connected" ? (
                 <Fragment key="connected">
                   <AppsSection
                     id="apps-section-connected"
@@ -666,7 +666,7 @@ export function PluginsPanel() {
                   </AppsSection>
                   {renderSuggested()}
                 </Fragment>
-              ) : (
+              ) : section.kind === "category" ? (
                 <AppsSection
                   key={section.category}
                   id={`apps-section-${section.category}`}
@@ -675,7 +675,7 @@ export function PluginsPanel() {
                 >
                   {section.cards.map((card) => renderTile(card))}
                 </AppsSection>
-              ))}
+              ) : null)}
               <AppsSection
                 id="apps-grid-title"
                 title={listTitle}
@@ -737,7 +737,7 @@ export function PluginsPanel() {
                 <div data-native-card="x" className={showX && !inCategoryView ? "contents" : "hidden"}><XCard refreshKey={cardsRefresh} onConnection={setXConnected} /></div>
                 <div data-native-card="email" className={showEmail && !inCategoryView ? "contents" : "hidden"}><EmailCard refreshKey={cardsRefresh} onConnection={setEmailConnected} /></div>
                 <div data-native-card="postiz" className={postizHere ? "contents" : "hidden"}><PostizCard refreshKey={cardsRefresh} onConnection={setPostizConnected} /></div>
-                {allShown.map((card) => renderTile(card))}
+                {configured && allShown.map((card) => renderTile(card))}
               </AppsSection>
             </div>
           )}

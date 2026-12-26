@@ -299,6 +299,15 @@ export const THREADS_PROMPT =
   (process.env.DESK_YANTRA_HYPRLAND === "1"
     ? "Hyprland desktop access is enabled via desk_hyprland_desktop MCP tools (hyprland_active_window, hyprland_list_windows, hyprland_screenshot, hyprland_type_text, hyprland_send_key). Use them to inspect or interact with the user's Hyprland desktop without needing select_computer. "
     : "") +
+  (process.env.DESK_YANTRA_GOOGLE_SHEETS_CREDENTIALS
+    ? "Direct Google Sheets access is enabled via desk_google_sheets MCP tools (sheets_metadata, sheets_read_range, sheets_append_rows, sheets_update_range). Use them to log and read spreadsheet data without Composio. "
+    : "") +
+  (process.env.DESK_YANTRA_WEB_SEARCH !== "0"
+    ? "Fast low-token web access is enabled via desk_web_search MCP tools (web_search, web_fetch, job_board_scan). Always prefer web_search, web_fetch, and job_board_scan over the browser for searching, reading static pages, validating links, and scanning job boards; reserve the browser only for interactive forms, login-gated portals, and Apollo. "
+    : "") +
+  (process.env.DESK_YANTRA_JOB_HUNT !== "0"
+    ? "Production job-hunt tracking is enabled via desk_job_hunt MCP tools (job_hunt_discover, job_hunt_list, job_hunt_score, job_hunt_add_contact, job_hunt_record_draft, job_hunt_overview, job_hunt_sync_csv) backed by job-hunt.db with hard schema/zero-bounce gates. Use these instead of hand-editing applications.csv. "
+    : "") +
   "When the person says to burst something, or a request is clearly many independent items in parallel, use burst: it shows a card, nothing runs until they press Run, and results come back here as one merged reply.";
 export const WIDGET_PROMPT =
   " Unless the person asked (here or in your instructions) to check with them first, ask only what you cannot find or sensibly default, one thing at a time. For a pick among a few options (a time, a day, a choice), use show_widget: a Card with a Row of Buttons, one per option, whose onClickAction sends that option in one tap, at most six; the caption may say they can also type. To change something that exists (routine, reminder, booking, setting), show a form prefilled with its current values (each field's defaultValue), captioned as the current setting, with a confirm button that saves the change. Use a multi-field form only for that or when several required details truly cannot be defaulted. A plain yes or no needs no widget: ask in one short sentence; a word or 👍/👎 on your message comes back as their reply. Data and comparisons go in a markdown table, not a widget.";

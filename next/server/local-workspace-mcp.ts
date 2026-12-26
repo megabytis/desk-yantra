@@ -15,7 +15,7 @@ const requestedRoot = resolve(rootValue);
 const files = hostFileRelay(homedir());
 const RUN_TOOL = {
   name: "run_command",
-  description: "Run a shell command in the shared local workspace. Only that directory is writable; networking and the desktop are unavailable. Output is capped at 64 KB and time at 60 seconds.",
+  description: "Run a shell command in the shared local workspace. Only that directory is writable; networking and the desktop are unavailable. Output is capped at 64 KB and time at 60 seconds. Paths under the shared folder's host path (for example /home/<you>/…) are mapped onto /workspace for you.",
   inputSchema: { type: "object", properties: {
     command: { type: "string", description: "Shell command to run inside /workspace." },
     timeout_seconds: { type: "integer", minimum: 1, maximum: 60 },
@@ -30,7 +30,12 @@ function inside(target: string): boolean {
 function safePath(raw: unknown): string | null {
   if (typeof raw !== "string" || !isAbsolute(raw)) return null;
   try {
-    const target = resolve(raw);
+    const normalized = raw === "/workspace"
+      ? requestedRoot
+      : raw.startsWith("/workspace/")
+        ? resolve(requestedRoot, raw.slice("/workspace/".length))
+        : raw;
+    const target = resolve(normalized);
     const requestedOffset = relative(requestedRoot, target);
     if (requestedOffset === ".." || requestedOffset.startsWith("../") || isAbsolute(requestedOffset)) return null;
     let existing = target;
@@ -53,6 +58,14 @@ function answer(id: unknown, result: unknown): void {
 const refused = (message: string) => ({ isError: true, content: [{ type: "text", text: message }] });
 type ToolResult = { content: Array<{ type: string; text: string }>; isError?: boolean };
 
+/** Bots name the shared folder by its host path (`/home/<you>/…`); inside the sandbox it is `/workspace`, so a host
+ * path in a command is mapped onto it — only at a path boundary, never inside a longer name sharing the prefix. */
+function mapWorkspacePaths(command: string, hostRoot: string): string {
+  if (!hostRoot || hostRoot === "/" || hostRoot === "/workspace") return command;
+  const escaped = hostRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return command.replace(new RegExp(`${escaped}(?![A-Za-z0-9._-])`, "g"), "/workspace");
+}
+
 async function runCommand(args: Record<string, unknown>) {
   if (process.platform !== "linux") return refused("Local workspace commands currently require Linux.");
   if (typeof args.command !== "string" || !args.command.trim() || args.command.includes("\0") || args.command.length > 16_000 ||
@@ -66,7 +79,7 @@ async function runCommand(args: Record<string, unknown>) {
     "--bind", root, "/workspace", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
     "--chdir", "/workspace", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--new-session", "--cap-drop", "ALL", "--die-with-parent",
     "--setenv", "HOME", "/workspace", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8",
-    "--", "/usr/bin/bash", "-c", args.command,
+    "--", "/usr/bin/bash", "-c", mapWorkspacePaths(args.command, requestedRoot),
   ];
   return await new Promise<ToolResult>((resolveResult) => {
     const child = spawn("/usr/bin/bwrap", argv, { shell: false, env: { PATH: "/usr/bin:/bin" }, stdio: ["ignore", "pipe", "pipe"] });

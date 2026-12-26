@@ -57,7 +57,7 @@ export function shellQuote(value: string): string {
 /** Within double quotes cmd.exe still expands %…% (a batch file writes a literal % as %%); with delayed expansion off, which
  * Rust's Command sets, nothing else there is special. A quote or a line break cannot be passed at all. */
 export function batchQuote(value: string): string {
-  if (/["\r\n\0]/u.test(value)) throw new Error("A browser launcher argument cannot hold a quote or a line break.");
+  if (/[ "\r\n\0]/u.test(value)) throw new Error("A browser launcher argument cannot hold a quote or a line break.");
   return `"${value.replaceAll("%", "%%")}"`;
 }
 
@@ -163,5 +163,5 @@ export function languageList(language: string | undefined): string {
 /** The zone the server runs in, which is also the one each turn's clock shows; Windows Chrome ignores TZ. */
 export function browserTimeZone(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | undefined {
   const zone = env.OMB_BROWSER_TIMEZONE?.trim() || (platform === "win32" ? "" : env.TZ?.trim() || "");
-  return /^:?[A-Za-z0-9_+\-./]{1,64}$/u.test(zone) ? zone : undefined;
+  return /^:?[A-Za-z0-9_+.\/-]{1,64}$/u.test(zone) ? zone : undefined;
 }
