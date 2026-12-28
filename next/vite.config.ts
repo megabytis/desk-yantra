@@ -31,6 +31,19 @@ function railPage(): Plugin {
   };
 }
 
+/** With `vite --mode workspace`, the root URL serves the standalone Desk Yantra workspace entry. */
+function workspacePage(enabled: boolean): Plugin {
+  const rewrite: Connect.NextHandleFunction = (req, _res, next) => {
+    if (enabled && (req.url === "/" || req.url?.startsWith("/?"))) req.url = `/workspace.html${req.url.slice(1)}`;
+    next();
+  };
+  return {
+    name: "workspace-page",
+    configureServer: (server) => void server.middlewares.use(rewrite),
+    configurePreviewServer: (server) => void server.middlewares.use(rewrite),
+  };
+}
+
 const include = [
   "evals/**/*.test.ts",
   "server/**/*.test.ts",
@@ -44,10 +57,12 @@ const include = [
   "scripts/**/*.test.ts",
 ];
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), railPage()],
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), tailwindcss(), railPage(), workspacePage(mode === "workspace")],
   build: {
-    rollupOptions: { input: { index: page("./index.html"), rail: page("./rail.html") } },
+    rollupOptions: {
+      input: { index: page("./index.html"), rail: page("./rail.html"), workspace: page("./workspace.html") },
+    },
   },
   define: {
     __APP_VERSION__: JSON.stringify(version),
@@ -80,7 +95,7 @@ export default defineConfig({
     // IPv4 explicitly — a bare ::1 bind makes localhost a coin-flip for
     // clients that resolve IPv4 first
     host: "127.0.0.1",
-    port: Number(process.env.OMB_UI_PORT) || 5199,
+    port: Number(process.env.OMB_UI_PORT) || (mode === "workspace" ? 5200 : 5199),
     // packager output lands inside the repo — its HTML files must never
     // trigger dev full-page reloads
     watch: {
@@ -98,4 +113,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f8fafc" />
+    <meta
+      name="description"
+      content="Desk Yantra is an AI agent workspace for job hunts, export operations, Kite markets and scheduled automations — with approval gates on everything that matters."
+    />
+    <link rel="icon" type="image/svg+xml" href="/app-icon.svg" />
+    <title>Desk Yantra — AI Agent Workspace</title>
+    <script>
+      try {
+        if (localStorage.getItem("desk-yantra-workspace-theme") === "dark") {
+          document.documentElement.dataset.theme = "dark";
+        }
+      } catch (error) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/workspace/main.tsx"></script>
+  </body>
+</html>
